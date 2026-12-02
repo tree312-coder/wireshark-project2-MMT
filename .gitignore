@@ -1,0 +1,5 @@
+/captures/dns_udp_tcp.pcapng
+/submission/**/dns_udp_tcp.pcapng
+/captures/dns_console*.txt
+/screenshots/dns/*.png.png
+/screenshots/dns/originals/
