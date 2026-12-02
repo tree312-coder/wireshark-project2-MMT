@@ -3,3 +3,13 @@
 /captures/dns_console*.txt
 /screenshots/dns/*.png.png
 /screenshots/dns/originals/
+/submission/*.zip
+/submission/**/*.zip
+/captures/*.zip
+/captures/dns*.pcap
+/captures/dns*.pcapng
+/captures/dns*.log
+
+/captures/dns-final/
+/captures/dns-archive/
+/.dns-review-work/
