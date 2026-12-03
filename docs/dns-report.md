@@ -2,226 +2,220 @@
 
 Thiên Trí (Treé) · Group 3 · Computer Networking, HCMUS · HK1 2026–2027
 
-The recursive resolver returned the same three IPv4 addresses for `tuoitre.vn` over UDP and forced TCP. The root server returned a delegation to `.vn`. Its complete DNS message was **520 bytes**, eight bytes over this client's 512-byte UDP limit. The capture shows both the truncated UDP reply and the client's TCP retry.
+The recursive resolver returned three IPv4 addresses for **tuoitre.vn**. The root server instead returned a delegation for **vn.** Its full DNS message occupied 520 bytes, eight bytes above the classic UDP limit. Ubuntu nslookup retried the same question over TCP with a new transaction ID.
 
 ## Capture and measurement method
 
-On 2 December 2026 the client (192.168.110.207) cleared its DNS cache with `Clear-DnsClientCache`. Wireshark’s dumpcap recorded the active Wi-Fi interface without a capture filter. One Windows `nslookup.exe` process then received the commands listed in the appendix. `set nosearch` suppressed suffix expansion and the initial `set type=A` selected IPv4. Capture and console cover the same run on the same Wi-Fi network.
+One interactive BIND nslookup 9.20.24 process ran in Ubuntu 26.04.1 LTS on WSL 2 (WSL 3.0.5.0, Linux 6.18.58.1). After `resolvectl flush-caches`, Wireshark dumpcap 4.6.4 recorded **eth0** without a capture filter. The client address at this interface was 172.21.27.127. An independent UDP/TCP connectivity test preceded the cache flush. The appendix preserves the prompts, commands and output of the measured session, including `set debug`.
 
-The first and last packets were recorded at 17:39:13.9744297 and 17:39:23.9407706 (UTC+7). The complete 9.9663409-second file contains 294 frames and occupies 141,048 bytes. All frame numbers refer to `Package/dns_udp_tcp.pcapng`. The course specifies a Linux/macOS client or WSL. This run used Windows, where frames 36–63 and 65–77 demonstrate the required automatic retry. The appendix preserves the Windows wording.
+The packaged file contains **51 frames and 8,148 bytes**. The first and last frames were timestamped 08:38:43.626509162 and 08:38:44.505497644 on 3 December 2026 (UTC+7), an interval of 0.878988482 s. Dumpcap reported zero drops. Frame numbers throughout identify the complete `Package/dns_udp_tcp.pcapng`.
 
-Frame bytes include the captured link header and any captured padding. IPv4 Total Length starts at the IP header. UDP Length includes its eight-byte header. TCP payload length excludes its header. DNS message length begins with the transaction ID and excludes the two-byte TCP prefix. All elapsed times use the client capture clock.
+Frame length includes the captured Ethernet header. IPv4 Total Length starts at the IP header. UDP Length includes its eight-byte header. TCP payload length excludes the TCP header. DNS message length starts at the transaction ID and excludes the TCP length prefix. All timings are client-side observations including network transit.
 
 ## Experiment 1 — DNS over UDP
 
-Frame **11** carries `192.168.110.207:57512 → 8.8.8.8:53`. Frame **12** reverses the endpoints. Port 53 identifies the DNS service. The client uses an ephemeral source port to receive and demultiplex replies. UDP needs no connection handshake.
+**Q1. Service and endpoints.** Frame **1** carries an A query from 172.21.27.127:49765 to 8.8.8.8:53. Frame **2** reverses the endpoints. The client’s ephemeral port distinguishes outstanding traffic and receives the reply. The resolver listens on the well-known service port 53. The query was the first frame recorded and UDP required no handshake.
 
-**Table 1. DNS header fields in the UDP exchange.**
+**Table 1. DNS header fields and their roles in the UDP A exchange.**
 
-| DNS header field | Query 11 | Response 12 | Use |
-|---|---:|---:|---|
-| Transaction ID | 0x0003 | 0x0003 | Correlates the reply with an outstanding query, together with the endpoints and question |
-| Flags | 0x0100 | 0x8180 | Encode the operation, status and recursion bits |
-| Questions | 1 | 1 | Number of question entries |
-| Answer RRs | 0 | 3 | Number of records answering the question |
-| Authority RRs | 0 | 0 | Number of records describing authority for a zone |
-| Additional RRs | 0 | 0 | Number of supplementary records |
-
-<!-- pagebreak -->
-
-**Question and encoding.** The question is `tuoitre.vn.`, type A (1), class IN (1). The last two values appear as `00 01 00 01`. At frame offsets 0x36–0x41, the name is `07 74 75 6f 69 74 72 65 02 76 6e 00`. The first octet declares the seven letters in `tuoitre`, `02` declares the two letters in `vn`, and `00` terminates the name at the root. The dotted text displayed by Wireshark is the decoded form.
-
-![Figure 1a. Frames 11–12 show reversed UDP ports and a matching ID. The question in frame 11 ends in a zero octet, followed by QTYPE and QCLASS.](../screenshots/dns/final/udp-query.png)
-
-**Response flags in frame 12.** QR=1 identifies a reply. Opcode=0 identifies a standard query. AA=0 means the recursive resolver did not claim authority for the answer. TC=0 indicates a complete message. The client requested recursion (RD=1), the server echoed RD and advertised recursion availability (RA=1). RCODE=0 means NOERROR. The reserved Z, AD and CD bits were zero. The flags alone cannot reveal whether the resolver used its cache or queried upstream servers.
-
-![Figure 1b. The resolver echoes RD, sets RA and returns NOERROR in frame 12.](../screenshots/dns/final/udp-flags.png)
+| Field | Query 1 | Reply 2 | Interpretation |
+|---|---|---|---|
+| Transaction ID | 0x4db4 | 0x4db4 | Matches an outstanding question together with the endpoints, question name, type and class. |
+| Flags | 0x0100 | 0x8180 | Operation, direction, recursion and response status. |
+| Questions | 1 | 1 | Number of entries in the Question section. |
+| Answer RRs | 0 | 3 | Records answering the question. |
+| Authority RRs | 0 | 0 | Records that describe authority for a zone. |
+| Additional RRs | 0 | 0 | Supplementary records accompanying the reply. |
 
 <!-- pagebreak -->
 
-**Table 2. IPv4 answers and remaining cache lifetimes in frame 12.**
+**Q2–Q3. Matching and encoding.** Figure 1a shows the same ID in both directions. The question is `tuoitre.vn.`, type A (1), class IN (1). At frame offsets 0x36–0x41, `07 74 75 6f 69 74 72 65 02 76 6e 00` encodes seven letters in “tuoitre”, two in “vn”, then the zero-length root label. The next four bytes, `00 01 00 01`, encode QTYPE and QCLASS.
 
-| Owner | Type | Class | TTL (s) | RDATA |
-|---|---|---|---:|---|
-| tuoitre.vn | A | IN | 300 | 14.225.199.147 |
-| tuoitre.vn | A | IN | 300 | 14.225.10.24 |
-| tuoitre.vn | A | IN | 300 | 123.30.151.125 |
+![Figure 1a. The UDP endpoints reverse, the transaction ID matches, and the wire-format question spans two rows of the bytes pane.](../screenshots/dns/final/udp-query.png)
 
-Each A record carries four address bytes. The 300-second TTL limits the remaining cache lifetime of each record. Query and response occupy 70 and 118 frame bytes, 56 and 104 IPv4 bytes, 36 and 84 UDP bytes, and 28 and 76 DNS bytes. Frame 12 arrived **34.2190 ms** after frame 11, including transit in both directions.
+**Q4. Response flags.** QR=1 identifies a response and Opcode=0 a standard query. AA=0 means the resolver did not claim authority for this name. TC=0 identifies a complete message. The client set RD=1. Google echoed RD and set RA=1 to advertise recursion. RCODE=0 means NOERROR. Z, AD and CD were zero. The flags alone cannot establish whether Google used a cached answer.
 
-![Figure 1c. Frame 12 contains three A records. Wireshark expands the first record’s TTL and links the response time to request 11.](../screenshots/dns/final/udp-answers.png)
+![Figure 1b. Frame 2 shows QR, Opcode, AA, TC, RD, RA and RCODE in Wireshark’s flags tree.](../screenshots/dns/final/udp-flags.png)
 
-**Console excerpt · UDP result, frame 12**
+<!-- pagebreak -->
+
+**Q5. Resource records, lengths and time.** All three answer records have owner `tuoitre.vn.`, type A, class IN, TTL 300 s and four bytes of RDATA. The TTL bounds how long the client or resolver may retain each result in cache. One IPv4 address is carried per record.
+
+**Table 2. The three records in frame 2, in wire order.**
+
+| Owner / type / class | TTL (s) | IPv4 RDATA |
+|---|---:|---|
+| tuoitre.vn. / A / IN | 300 | 14.225.199.147 |
+| tuoitre.vn. / A / IN | 300 | 14.225.10.24 |
+| tuoitre.vn. / A / IN | 300 | 123.30.151.125 |
+
+The query and response were **70/118 frame bytes**, **56/104 IPv4 bytes**, **36/84 UDP bytes** and **28/76 DNS bytes**. The observed query-to-reply interval was **60.624316 ms**.
+
+![Figure 1c. Frame 2 contains all three IPv4 addresses, the expanded first record and Wireshark’s response time.](../screenshots/dns/final/udp-answers.png)
+
+**Console excerpt · frames 1–2**
 
 ```text
-Name:    tuoitre.vn
-Addresses:  14.225.199.147
-	  14.225.10.24
-	  123.30.151.125
+Name:	tuoitre.vn
+Address: 14.225.199.147
+Name:	tuoitre.vn
+Address: 14.225.10.24
+Name:	tuoitre.vn
+Address: 123.30.151.125
 ```
 
 ## Experiment 2 — Forced DNS over TCP
 
-After `set vc`, the client opened stream 1 from `192.168.110.207:56363` to `8.8.8.8:53`. DNS used the same server port as in Experiment 1.
-
-**Table 3. The eleven frames in forced TCP stream 1.**
-
-| Frame(s) | Direction | Observation |
-|---|---|---|
-| 13 / 14 / 15 | Client / server / client | SYN, SYN-ACK, ACK. Each SYN has a 32-byte TCP header. |
-| 16 / 21 | Client / server | Two payload bytes announce a 28-byte DNS query. Server acknowledges the prefix. |
-| 22 / 23 | Client / server | Client sends the 28-byte A query. Server acknowledges it. |
-| 24 | Server → client | A 78-byte TCP payload contains the two-byte prefix and the 76-byte DNS response. |
-| 26 / 29 / 30 | Client / server / client | Client closes first with FIN-ACK. Server sends FIN-ACK. Client sends the final ACK. |
+**Q1. Setup and close.** After `set vc`, the A lookup used stream 0, from 172.21.27.127:49201 to 8.8.8.8:53. Frames **5, 6 and 7** carry SYN, SYN-ACK and ACK. Frame **8** carries the DNS query, **9** acknowledges it, **10** returns the DNS answer and **11** acknowledges it. The **client** sent FIN-ACK first (13), followed by server FIN-ACK (15) and the final client ACK (16). A separate connection for AAAA began at frame 12 while stream 0 was closing.
 
 <!-- pagebreak -->
 
-![Figure 2a. The packet list shows the handshake, query and reply, and client-first close. Wireshark reassembles frames 16 and 22.](../screenshots/dns/final/tcp-stream.png)
+![Figure 2a. Stream 0 shows both SYNs, the query and response, and the client-first FIN sequence. Source and destination ports appear in Info.](../screenshots/dns/final/tcp-stream.png)
 
-TCP delivers an ordered byte stream. The two-byte big-endian length delimits each DNS message even when the prefix and body arrive separately. UDP already preserves datagram boundaries. Frames 22 and 24 occupy 82 and 132 frame bytes, including IPv4 packets of 68 and 118 bytes. Both have 20-byte IPv4 and TCP headers.
+**Q2. DNS message boundaries.** Frame 8 carries 30 TCP payload bytes: a two-byte big-endian prefix `00 1c` (28) followed by the 28-byte DNS query. Frame 10 carries 78 TCP payload bytes: `00 4c` (76) followed by a 76-byte DNS response. TCP provides an ordered byte stream, so the receiver reads the length to delimit each DNS message even if segments split or combine messages. UDP preserves its datagram boundaries.
 
-![Figure 2b. The only TCP payload in frame 16 is 00 1c (28). The query body follows in frame 22.](../screenshots/dns/final/tcp-prefix-query.png)
+![Figure 2b. The highlighted query prefix 00 1c in frame 8 is immediately followed by DNS ID 04 8b.](../screenshots/dns/final/tcp-prefix-query.png)
 
-![Figure 2c. The TCP payload in frame 24 begins with 00 4c (76), immediately before DNS ID 00 04.](../screenshots/dns/final/tcp-prefix-reply.png)
+![Figure 2c. Frame 10 begins its TCP payload with 00 4c. Wireshark decodes the DNS response length as 76.](../screenshots/dns/final/tcp-prefix-reply.png)
 
-**Application-layer comparison.** The ID changed from 0x0003 to 0x0004. The query/response flags (0x0100/0x8180), question, section counts, TTLs, address set and DNS lengths (28/76 bytes) agree. The last two addresses changed order. The DNS body-to-answer interval was 35.9381 ms.
+**Q3. Application versus transport.** DNS uses service port 53 on both transports. Frames 8/10 used ID 0x048b, distinct from 0x4db4 in 1/2. The A/IN question, flags (0x0100/0x8180), section counts, answer set, TTLs and DNS lengths agree. The addresses appear in a different order. The DNS response followed the completed query by 48.109613 ms. Frame sizes were 96/144 bytes, IPv4 lengths 82/130 bytes, and both data segments carried a 32-byte TCP header. The result exposed to the user is a DNS record set independent of transport.
 
-**Console excerpt · forced TCP result, frame 24**
+**Console excerpt · frames 8–10**
 
 ```text
-Name:    tuoitre.vn
-Addresses:  14.225.199.147
-	  123.30.151.125
-	  14.225.10.24
+Name:	tuoitre.vn
+Address: 14.225.10.24
+Name:	tuoitre.vn
+Address: 123.30.151.125
+Name:	tuoitre.vn
+Address: 14.225.199.147
 ```
 
 <!-- pagebreak -->
 
 ## Experiment 3 — UDP and TCP side by side
 
-The time-to-answer comparison starts at the UDP query or TCP SYN and ends at the DNS response. Rows labeled “full exchange” also count TCP teardown. Only the frames in Figures 1a and 2a enter the sums. Interleaved traffic from other exchanges is excluded. Captured frame bytes exclude physical-layer preambles and inter-frame gaps.
+**Q1. Counting boundaries.** Table 3 measures the A question through its answer and then through close. It also shows the cost of each complete default nslookup command, which sent A and AAAA. “Through answer” begins at the first UDP query or TCP SYN. “Through close” includes ACK and teardown. Byte totals sum the captured Ethernet frames, excluding preambles, physical-layer gaps and unrecorded FCS bytes.
 
-**Table 4. Cost of resolving the same name through 8.8.8.8.**
+**Table 3. Recorded exchange costs. Header bytes include IPv4 plus UDP or TCP.**
 
-| Metric | UDP · 11 and 12 | TCP · stream 1 | TCP minus UDP |
-|---|---:|---:|---:|
-| Packets through the answer | 2 | 8 | +6 |
-| Frame bytes through the answer | 188 | 576 | +388 |
-| IPv4 + transport header bytes through the answer | 56 | 344 | +288 |
-| First packet to answer (ms) | 34.2190 | 97.2259 | +63.0069 |
-| Query body to answer (ms) | 34.2190 | 35.9381 | +1.7191 |
-| First packet to final packet (ms) | 34.2190 | 128.4411 | +94.2221 |
-| Packets in full exchange | 2 | 11 | +9 |
-| Frame bytes in full exchange | 188 | 738 | +550 |
-| IPv4 + transport header bytes in full exchange | 56 | 464 | +408 |
+| Scope / endpoint | Frames counted | Packets | Frame bytes | Header bytes | Elapsed (ms) |
+|---|---|---:|---:|---:|---:|
+| UDP A, reply / end | 1–2 | 2 | 188 | 56 | 60.624316 |
+| TCP A, reply | 5–10 | 6 | 520 | 328 | 93.458663 |
+| TCP A, close | Stream 0 through 16 | 10 | 784 | 536 | 140.902345 |
+| UDP A + AAAA, last reply / end | 1–4 | 4 | 393 | 112 | 109.371383 |
+| TCP A + AAAA, last reply | 5–20 | 16 | 1,321 | 864 | 186.037852 |
+| TCP A + AAAA, both closed | 5–22, 24–25 | 20 | 1,585 | 1,072 | 234.864972 |
 
-**Where the bytes went.** The eight TCP frames through the answer are 13, 14, 15, 16, 21, 22, 23 and 24. They contain two 52-byte IP+TCP headers and six 40-byte headers. The two UDP frames each carry a 28-byte IP+UDP header. The 388 extra frame bytes consist of 288 extra IP/transport header bytes, 84 extra Ethernet header bytes, 12 padding bytes (six each in frames 21 and 23), and four DNS length-prefix bytes. Teardown adds frames 26, 29 and 30, each 54 bytes.
+**Q2. Overhead.** Through the A answer, TCP added **4 packets, 332 frame bytes (+176.6%) and 32.834347 ms (+54.2%)** relative to UDP. UDP used two 28-byte IPv4+UDP headers. TCP used two 60-byte IPv4+TCP headers on the SYNs and four 52-byte headers thereafter. The 332 extra bytes are 272 extra IP/transport bytes, 56 extra Ethernet bytes and four prefix bytes. Through close, stream 0 added 8 packets and 596 frame bytes (+317.0%) over UDP. The standalone ACK and FIN exchange account for the four TCP packets after the response. The SYN-to-final-ACK clock ends at 16.
 
-**Where the time went.** TCP added 206.4% in frame bytes and 184.1% in elapsed time through the answer relative to UDP. Including teardown, the frame-byte increase was 292.6%. Setup and transmission of the separate prefix preceded the query body. The DNS body-to-answer intervals differed by only 1.7191 ms. These are single-lookup observations on this network.
+**Q3. What nslookup showed.** Both commands printed the same three IPv4 addresses, in different orders. Frames 4 and 20 answered the separate AAAA questions with NOERROR, zero answers and an SOA in Authority. Neither command printed an IPv6 address. TCP setup and teardown affect cost while leaving the visible A record set intact.
 
-**What the user saw.** Both console excerpts list the same three IPv4 addresses, with the last two reversed. DNS presents the same A record set through either transport. Connection setup, acknowledgments, framing and close are visible in the capture.
+![Figure 3. A and AAAA are distinct lookups. Frames 2 and 10 return three A records. Frames 4 and 20 return zero AAAA answers.](../screenshots/dns/final/command-scope.png)
 
 <!-- pagebreak -->
 
 ## Experiment 4 — Root discovery and automatic TCP fallback
 
-**Root discovery through the recursive resolver.** After `set novc` and `set type=ns`, the question `.` used QTYPE NS (2), QCLASS IN (1) and a single zero octet for the root name. The complete question bytes were `00 00 02 00 01`. The client then used `set type=A` and looked up `a.root-servers.net`.
+**Q1. Discovering a root server.** After `set novc` and `set type=ns`, the client sent an NS/IN question for the root to 8.8.8.8. The single zero-length label `00` encodes the root. Its complete question section is `00 00 02 00 01`. The answer listed 13 root nameservers. After `set type=a`, nslookup resolved the chosen name, `a.root-servers.net.`, to **198.41.0.4**.
 
-**Table 5. Root discovery through the recursive resolver at 8.8.8.8.**
+**Table 4. Discovery via UDP to 8.8.8.8:53. Both replies have zero Authority and Additional records.**
 
-| Question | Query → response | ID / client UDP port | Frame bytes | DNS bytes | Result / time |
-|---|---|---|---|---|---|
-| NS for the root | 28 → 31 | 0x0005 / 57513 | 59 → 270 | 17 → 228 | 13 root NS records. TTL 87,203 s. 40.3618 ms. |
-| A for a.root-servers.net | 32 → 33 | 0x0006 / 57514 | 78 → 94 | 36 → 52 | 198.41.0.4. TTL 259,185 s. 27.6625 ms. |
+| Question | Frames / ID | Client port | Frame bytes | DNS bytes | Answer / time |
+|---|---|---:|---:|---:|---|
+| Root NS | 23 / 26 · 0x5b51 | 54770 | 59 / 270 | 17 / 228 | 13 NS, TTL 87,203 s. 48.490793 ms. |
+| Root-server A | 27 / 28 · 0xe2c6 | 50129 | 78 / 94 | 36 / 52 | One A, TTL 259,197 s. 50.097350 ms. |
 
-Both responses contain zero Authority and Additional records. Selecting the root server also caused an ancillary PTR lookup (34–35).
+![Figure 4a. The root question in frame 23 starts with 00 before QTYPE NS and QCLASS IN. Frame 28 identifies the chosen server.](../screenshots/dns/final/root-discovery.png)
 
-![Figure 4a. Frames 28–33 identify the root NS question, its 13 answers and the selected server address. The boxed root label in frame 28 precedes QTYPE NS and QCLASS IN.](../screenshots/dns/final/root-discovery.png)
-
-**Console excerpt · address in frame 33**
+**Console excerpt · frame 28**
 
 ```text
-Name:    a.root-servers.net
-Address:  198.41.0.4
+Name:	a.root-servers.net
+Address: 198.41.0.4
 ```
 
-**Direct query to the root.** With UDP enabled, the client queried `198.41.0.4:53` from UDP port 57516. After receiving TC=1 it opened TCP from port 56364. Transaction ID 0x0008 and the question match across the two transports.
+**Q2. Direct root lookup.** The next command sent an A/IN query to the selected root server. Frame 30 signaled truncation. Ubuntu opened stream 2 and repeated the same question. The UDP pair used ID 0xa709 and client port 33590. The TCP pair used a fresh ID, 0x3096, and client port 40032. The QNAME, QTYPE, QCLASS, server address, chronology and console link the retry to the initial question.
 
-![Figure 4b. The first two rows are the UDP exchange. Stream 6 follows with its handshake, repeated question, complete referral and close.](../screenshots/dns/final/root-fallback.png)
+![Figure 4b. Frames 29–35 show the UDP attempt, TCP handshake and retry. Stream 2 closes in 38, 40 and 41.](../screenshots/dns/final/root-fallback.png)
 
 <!-- pagebreak -->
 
-**Table 6. First direct root lookup (0x0008), with seconds relative to capture start.**
+**Table 5. Timeline for the first direct root lookup. Times are seconds since the first captured frame.**
 
 | Frame | Relative time (s) | Event |
-|---:|---:|---|
-| 36 | 0.274524900 | UDP A/IN query for tuoitre.vn. |
-| 43 | 0.372682500 | Truncated UDP referral. |
-| 44 | 0.372955700 | Client SYN, starting TCP stream 6. |
-| 51 | 0.470477300 | Root SYN-ACK. |
-| 52 | 0.470571700 | Client ACK completes the handshake. |
-| 53 | 0.470629000 | Client sends prefix 00 1c. |
-| 60 | 0.613519500 | Root acknowledges the prefix. |
-| 61 | 0.613563900 | Client sends the 28-byte DNS query. |
-| 62 | 0.711781800 | Root acknowledges the query. |
-| 63 | 0.711782700 | Root returns the complete referral. |
-| 64 | 0.711878400 | Client sends FIN-ACK first. |
-| 68 | 0.812390700 | Root sends FIN-ACK. |
-| 69 | 0.812445100 | Client sends final ACK. |
+|---|---:|---|
+| 29 | 0.407376812 | Client sends A/IN question over UDP to 198.41.0.4. |
+| 30 | 0.468868239 | Root returns a truncated UDP referral. |
+| 31 | 0.469247949 | Client sends TCP SYN. |
+| 32 | 0.544009149 | Root sends SYN-ACK. |
+| 33 | 0.544055908 | Client ACK completes handshake. |
+| 34 | 0.544139860 | Client sends the repeated DNS question with its length prefix. |
+| 35 | 0.605770329 | Root sends the complete DNS referral. |
+| 36 / 37 | 0.605770579 / 0.605793202 | Standalone ACK from the server, then client ACK. Wireshark marks 36 as a duplicate ACK. |
+| 38 | 0.606539552 | Client initiates close with FIN-ACK. |
+| 40 / 41 | 0.675442856 / 0.675469787 | Server FIN-ACK and final client ACK. |
 
-**Table 7. Lengths, flags and section counts across the retry.**
+**Table 6. Sizes and flags before and after fallback. The section counts are QD / AN / NS / AR.**
 
-| Field | UDP query 36 | UDP response 43 | TCP query 61 | TCP response 63 |
+| Measurement | UDP query 29 | UDP reply 30 | TCP query 34 | TCP reply 35 |
 |---|---:|---:|---:|---:|
-| Frame bytes | 70 | 534 | 82 | 576 |
-| IPv4 total bytes | 56 | 520 | 68 | 562 |
-| IPv4 / transport header bytes | 20 / 8 | 20 / 8 | 20 / 20 | 20 / 20 |
-| UDP length or TCP payload bytes | 36 | 500 | 28 | 522 |
+| Captured frame bytes | 70 | 534 | 96 | 588 |
+| IPv4 total bytes | 56 | 520 | 82 | 574 |
+| IPv4 / transport header bytes | 20 / 8 | 20 / 8 | 20 / 32 | 20 / 32 |
+| UDP Length or TCP payload bytes | 36 | 500 | 30 | 522 |
 | DNS message bytes | 28 | 492 | 28 | 520 |
-| TCP length prefix | — | — | 00 1c in 53 | 02 08 in 63 |
-| Flags | 0x0100 | 0x8300 | 0x0100 | 0x8100 |
-| QR / Opcode / AA / TC | 0 / 0 / 0 / 0 | 1 / 0 / 0 / **1** | 0 / 0 / 0 / 0 | 1 / 0 / 0 / **0** |
-| RD / RA / RCODE | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 0 / 0 |
-| Question / Answer / Authority / Additional | 1 / 0 / 0 / 0 | 1 / 0 / 8 / 15 | 1 / 0 / 0 / 0 | 1 / 0 / 8 / 16 |
+| TCP prefix | — | — | 00 1c | 02 08 |
+| DNS flags | 0x0100 | 0x8300 | 0x0100 | 0x8100 |
+| QD / AN / NS / AR | 1 / 0 / 0 / 0 | 1 / 0 / 8 / 15 | 1 / 0 / 0 / 0 | 1 / 0 / 8 / 16 |
 
-**Recursive and iterative resolution.** Both queries requested recursion (RD=1). Google returned final A records with RA=1. The root returned a delegation with RA=0 and AA=0 for this question. An iterative resolver would use the supplied addresses to contact a .vn nameserver and continue toward the authoritative server for tuoitre.vn. The root SYN and SYN-ACK used 32- and 24-byte TCP headers. The subsequent DNS-bearing segments used 20-byte TCP headers. Z, AD and CD were clear in both root replies.
+**Q3–Q4. Truncation and delegation.** Both root replies have QR=1, Opcode=0, AA=0, RD=1, RA=0 and RCODE=0. TC changes from 1 in frame 30 to 0 in frame 35. The client requested recursion from both servers. Google advertised recursion availability and returned the requested A RRset (frame 2). The root served a delegation for the enclosing zone and offered no recursion. An iterative resolver can use the supplied addresses to query a .vn server and continue toward the authoritative server for tuoitre.vn.
 
 <!-- pagebreak -->
 
-![Figure 4c. Frame 43 sets TC and RD, clears AA and RA, and contains 0 answers, 8 authority records and 15 additional records.](../screenshots/dns/final/root-tc.png)
+![Figure 4c. Frame 30 sets TC and RD, clears AA and RA, and carries 15 additional records over UDP.](../screenshots/dns/final/root-tc.png)
 
-![Figure 4d. Frame 63 clears TC and returns the full 520-byte DNS response, with one more additional record.](../screenshots/dns/final/root-tcp-flags.png)
+![Figure 4d. Frame 35 clears TC, retains AA=0 and RA=0, and carries all 16 additional records.](../screenshots/dns/final/root-tcp-flags.png)
 
-**Forced TCP versus automatic retry.** In Step 3 the user selected TCP with `set vc`. In Step 5 the client chose TCP after the root signaled truncation. The UDP round trip took 98.1576 ms (36→43). The SYN followed 0.2732 ms later (43→44), so the first attempt added **98.4308 ms** before TCP began. From SYN to complete referral took 338.8270 ms (44→63), including 98.2188 ms after the query body (61→63). The entire fallback took **437.2578 ms** (36→63), **340.0319 ms longer** than forced TCP to Google (13→24, 97.2259 ms). These two lookups share a Wi-Fi connection but use different servers, routes and response sizes. Only the 98.4308 ms interval directly measures the initial attempt and switch in this fallback.
+**Q5. Who chose TCP and what did it cost?** In Step 3 the user selected TCP before the lookup with `set vc`. In Step 5 the client retried over TCP after receiving TC=1. The initial UDP round trip took **61.491427 ms** and the UDP-reply-to-SYN gap took **0.379710 ms**. Together they account for **61.871137 ms** before TCP started. From SYN to full referral took **136.522380 ms**. Total fallback time was **198.393517 ms** (29→35), **104.934854 ms longer** than forced TCP to Google (5→10, 93.458663 ms). Different endpoints, paths and reply sizes also contribute to this cross-server difference.
+
+**Console excerpt · UDP frame 30 and full TCP response 35**
+
+```text
+;; Truncated, retrying in TCP mode.
+```
 
 <!-- pagebreak -->
+
+**Matching the retry across transports.** Within each pair, the reply matches its own query ID. Across transports, the unchanged A/IN question and server identify the retry despite the changed ID. Both requests have one question and empty Answer, Authority and Additional sections.
+
+![Figure 4e. Frame 29 sends tuoitre.vn A/IN to 198.41.0.4 over UDP with ID 0xa709.](../screenshots/dns/final/root-udp-query.png)
+
+![Figure 4f. Frame 34 sends the same A/IN question to the same server over TCP with ID 0x3096.](../screenshots/dns/final/root-tcp-query.png)
 
 ## Experiment 5 — Referral size and DNS privacy
 
-**What “No answer” means.** The root replied successfully (NOERROR) but had no final A record for tuoitre.vn. The macOS example prints “No answer”. Windows printed `Served by:` with the delegated servers. With `set debug`, the same process also printed `truncated answer` and the full referral header. The second lookup used ID 0x0009. Frames 65/66 are its UDP exchange. Frames 67/70/71 establish TCP, 72 supplies the prefix, 74/77 carry the question and reply, and 78/82/84 close the connection.
+**Q1. Interpreting “No answer”.** The root replied successfully but returned zero answers for the requested IPv4 address. Its delegation directs the resolver toward the .vn zone. The complete reply has 0 Answer, 8 Authority and 16 Additional records. In the separately logged debug lookup, UDP frames 39/42 used ID 0x7214. TCP handshake frames 43–45 preceded the retry in 46 and full reply in 47 (ID 0x0c5f). Frames 49–51 closed that connection. Frame 39 overlaps the preceding stream’s close and is excluded from its totals.
 
-**Console excerpt · debug lookup, TCP response 77**
+**Console excerpt · debug request 46 and response 47**
 
 ```text
-truncated answer
-------------
-Got answer:
-    HEADER:
-	opcode = QUERY, id = 9, rcode = NOERROR
-	header flags:  response, want recursion
-	questions = 1,  answers = 0,  authority records = 8,  additional = 16
-
     QUESTIONS:
 	tuoitre.vn, type = A, class = IN
+    ANSWERS:
+    AUTHORITY RECORDS:
 ```
 
-![Figure 5a. IDs 0x0008 and 0x0009 each receive 15 additional records over UDP and 16 over TCP. Frame 77 matches decimal ID 9 in the console.](../screenshots/dns/final/root-counts.png)
+<!-- pagebreak -->
 
-**Delegation and glue.** Each Authority NS record names a server for `vn.`. Each Additional A or AAAA record supplies the IPv4 or IPv6 address of one of those servers. All eight server names are below `.vn`. The addresses let the resolver contact the child zone without first asking that same zone how to reach its servers. All 24 records in frame 63 have class IN and TTL 172800 s (two days).
+![Figure 5a. The initial and debug lookups each gain one additional record after retry. QD, AN, NS and AR are the four DNS section counts.](../screenshots/dns/final/root-counts.png)
 
-**Table 8. Delegation and glue in frame 63.**
+**Q2. Delegation and glue.** Each Authority NS record names a server for vn. The eight names are all inside the delegated zone. Additional A records supply IPv4 addresses and AAAA records supply IPv6 addresses, letting a resolver contact a delegated server without first resolving its name through the same zone. All 24 records in frames 35 and 47 are class IN with TTL 172800 s (two days).
 
-| Delegated NS in frame 63 | A glue | AAAA glue |
+**Table 7. Authority targets and their glue in wire order, TCP frames 35 and 47.**
+
+| NS target | A glue | AAAA glue |
 |---|---|---|
 | c.dns-servers.vn | 203.119.38.105 | 2001:dc8:c000:7::105 |
 | a.dns-servers.vn | 194.0.1.18 | 2001:678:4::12 |
@@ -232,301 +226,213 @@ Got answer:
 | f.dns-servers.vn | 203.119.68.105 | 2001:dc8:d000:2::105 |
 | h.dns-servers.vn | 202.47.142.105 | 2001:dc8:6000::105 |
 
-<!-- pagebreak -->
-
-![Figure 5b. All eight Authority entries in frame 63 delegate vn. to nameservers.](../screenshots/dns/final/root-ns.png)
-
-![Figure 5c. Frame 63 supplies an A/AAAA pair for each server, including the final IPv6 record omitted by frame 43.](../screenshots/dns/final/root-glue.png)
+![Figure 5b. Frame 35 names the eight .vn servers in Authority.](../screenshots/dns/final/root-ns.png)
 
 <!-- pagebreak -->
 
-**Why 512 bytes mattered.** The root-directed UDP query had zero Additional records, so it advertised no EDNS OPT record and no larger UDP payload allowance. The 512-byte limit here applies to the DNS message inside UDP. An EDNS(0) client can advertise its UDP payload size in the CLASS field of an OPT pseudo-record. This query contained no OPT. Table 9 uses the observed compressed name lengths. [RFC 6891, §6.2.3](https://www.rfc-editor.org/rfc/rfc6891#section-6.2.3) [RFC 1035, §§4.1–4.2](https://www.rfc-editor.org/rfc/rfc1035)
+![Figure 5c. Each delegated server has an A/AAAA pair. The final h.dns-servers.vn AAAA is the record absent from the truncated UDP reply.](../screenshots/dns/final/root-glue.png)
 
-**Table 9. Wire-size budget for the two DNS replies.**
+**Q3. Why the referral exceeded 512 bytes.** The root-directed UDP query contained zero Additional records and no EDNS OPT. The classic 512-byte DNS limit therefore applied. EDNS(0) permits a client to advertise a larger UDP payload size in OPT. Table 8 includes the name compression observed in these messages.
 
-| Part of DNS response | Recursive response 12 | Full root referral 63 |
-|---|---:|---:|
-| Header and repeated question | 12 + 16 = 28 B | 12 + 16 = 28 B |
-| Answer | 3 A × 16 = 48 B | 0 B |
+**Table 8. DNS wire-format budget for the recursive answer and complete referral.**
+
+| Section | Recursive A reply 2 | Full root referral 35 |
+|---|---|---|
+| Header + repeated question | 12 + 16 = 28 B | 12 + 16 = 28 B |
+| Answer | Three A × 16 = 48 B | 0 B |
 | Authority | 0 B | First NS 28 B + seven NS × 16 B = 140 B |
 | Additional | 0 B | Eight A × 16 B + eight AAAA × 28 B = 352 B |
-| **DNS message** | **76 B** | **520 B** |
+| Total DNS bytes | 76 B | 520 B |
 
-Each glue RR uses a two-byte compressed owner name and ten fixed RR bytes, followed by four address bytes for A or sixteen for AAAA. With **20 bytes** left after the 492-byte UDP response, the remaining **28-byte AAAA for h.dns-servers.vn** could not fit. The root omitted that whole record and set TC=1. The complete message exceeds 512 by eight bytes. The Google response had 436 bytes to spare.
+A glue RR has a two-byte compressed owner, ten fixed bytes, then four IPv4 or sixteen IPv6 data bytes. The 492-byte UDP DNS reply had 20 bytes left under 512, insufficient for the final 28-byte AAAA record. The complete referral exceeds 512 by eight bytes. Google’s 76-byte recursive A reply fit with 436 bytes to spare.
 
-**Privacy.** A passive observer can read the same QNAME in UDP frame 11 and in TCP frame 22. TCP adds framing, reliable delivery and ordering. Both exchanges expose the DNS contents in plaintext. DNS over TLS (DoT) encrypts the client–resolver connection, normally over TCP port 853. DNS over HTTPS (DoH) carries the DNS query and reply inside HTTPS, normally on port 443. A passive observer on that link can still see the resolver endpoint, message sizes and timing. The chosen resolver sees the query. [RFC 7858](https://www.rfc-editor.org/rfc/rfc7858) · [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484)
+<!-- pagebreak -->
+
+**Q4. DNS privacy.** Wireshark reads tuoitre.vn in UDP frame 1 and TCP frame 8. Reliable ordering and length framing add no confidentiality. DNS over TLS (DoT) encrypts the client–resolver link, normally on TCP port 853. DNS over HTTPS (DoH) carries DNS messages over HTTPS, normally on port 443. A passive observer can still see the resolver endpoint and traffic timing and size. The resolver itself can read the DNS question.
+
+**Protocol references.** [DNS message format and transport (RFC 1035)](https://www.rfc-editor.org/rfc/rfc1035) · [DNS over TCP (RFC 7766)](https://www.rfc-editor.org/rfc/rfc7766) · [EDNS(0) (RFC 6891)](https://www.rfc-editor.org/rfc/rfc6891) · [DoT (RFC 7858)](https://www.rfc-editor.org/rfc/rfc7858) · [DoH (RFC 8484)](https://www.rfc-editor.org/rfc/rfc8484).
 
 ## Deliverables against the grading rubric
 
-**Table 10. Coverage of the 36 Part 1 points. Question numbers follow the order in the specification.**
+**Table 9. Evidence for the 36 Part 1 points. Q numbers follow the official question order.**
 
-| Criterion | Points | Questions and evidence |
+| Criterion | Points | Coverage and evidence |
 |---|---:|---|
-| Capture and console | 6 | Complete unfiltered file and same-run transcript (appendix). Steps 1–5 include both transports, truncation and automatic retry. The Windows client choice is documented under Capture and measurement method. |
-| Experiment 1 | 7 | Q1 service/client ports and connectionless exchange (11–12, Fig. 1a). Q2 header fields and matching (Table 1). Q3 question and label bytes (Fig. 1a). Q4 flags and recursion (Fig. 1b). Q5 RR fields, TTL, UDP lengths and time (Table 2, Fig. 1c). |
-| Experiment 2 | 7 | Q1 handshake, query, response and client-first close (Table 3, Fig. 2a). Q2 stream framing and both prefixes (Figs. 2b–2c). Q3 port 53, flags, IDs and answer comparison (11–12, 22–24). |
-| Experiment 3 | 6 | Q1 frame counts, byte and timing boundaries (Table 4). Q2 absolute and percentage overhead with header, padding and prefix breakdown. Q3 same answer set, different ordering (console for 12 and 24). |
-| Experiment 4 | 6 | Q1 root discovery and root label (Table 5, Fig. 4a). Q2 numbered timeline (Table 6, Fig. 4b). Q3 flags, lengths and counts (Table 7, Figs. 4c–4d). Q4 recursive versus iterative resolution (12, 43, 63). Q5 selection, trigger and timing (13→24 versus 36→63). |
-| Experiment 5 | 4 | Q1 successful referral, console and counts (Fig. 5a). Q2 zone, NS/A/AAAA, and glue (Table 8, Figs. 5b–5c). Q3 DNS byte budget and EDNS (Table 9). Q4 plaintext DNS, DoT and DoH (11, 22). |
+| Capture and console | 6 | Complete unfiltered eth0 capture, Linux client, cache flush, same-session terminal transcript including debug (appendix). |
+| Experiment 1 | 7 | Q1 service and ephemeral ports, no setup (1–2). Q2 six fields and matching (Table 1). Q3 name encoding (Fig. 1a). Q4 flags and recursion (Fig. 1b). Q5 RRs, TTL, UDP lengths and RTT (Table 2, Fig. 1c). |
+| Experiment 2 | 7 | Q1 handshake, exchange and client-first close (Fig. 2a). Q2 both prefixes and stream framing (Figs. 2b–2c). Q3 port, IDs, flags, RRset and layering (1/2 vs. 8/10). |
+| Experiment 3 | 6 | Q1 packets, frame bytes, header bytes and timings, with explicit endpoints (Table 3). Q2 absolute and relative overhead. Q3 address set, order and AAAA lookups (Fig. 3 and console). |
+| Experiment 4 | 6 | Q1 root encoding and address (Table 4, Fig. 4a). Q2 sequence and timestamps (Table 5, Fig. 4b). Q3 flags, lengths and counts (Table 6, Figs. 4c–4d). Q4 RD/RA and referral. Q5 trigger, initiator, elapsed cost and changed ID (29–35, Figs. 4e–4f). |
+| Experiment 5 | 4 | Q1 successful referral, zero answers and debug (39/42, 46/47, Fig. 5a). Q2 zone, types and glue (Table 7, Figs. 5b–5c). Q3 record-size budget (Table 8). Q4 plaintext DNS, DoT and DoH. |
+
+The figures are marked crops of Wireshark views of this capture. White gaps separate regions of the same screen. Table 3 separates the A lookup from the entire default command. Timings describe this single session from the guest interface. [Official project specification and grading rubric](https://docs.google.com/document/d/1h2oMBkwOj8eCEbsXihTSYP41So9YVs8p/edit)
 
 <!-- pagebreak -->
 
-## Appendix — Complete console session
+## Appendix — Complete Ubuntu console session
 
-**Evidence files.** All figures are marked crops of offline Wireshark views of the submitted DNS capture. White gutters separate crops from the same screen. The full transcript appears below. SHA-256 of the capture, shown in two consecutive halves:
+The transcript starts at the prompt of a single interactive `nslookup` process and ends with its `exit` command. Frame pairs 1/2 and 8/10 supply the printed IPv4 sets, 23/26 and 27/28 supply root discovery, and 29/30 → 34/35 and 39/42 → 46/47 supply the two direct-root results. The debug output lists the records; the transaction IDs and counts in the analysis come from the capture.
+
+Capture SHA-256 (two consecutive halves):
 
 ```text
-f30857c5b1276ff673ae27283fbac0a5
-646ad032eccd8ee0d8ed7ea84dd60482
+9fa77599ca11275e57338bfdf92c7e50
+5eb7331143401ff8cb7ee5405b2df72d
 ```
 
-[Official project specification, Part 1 and grading rubric](https://docs.google.com/document/d/1h2oMBkwOj8eCEbsXihTSYP41So9YVs8p/edit)
-
-The transcript records the exact lines supplied to one Windows nslookup process, then its complete combined standard output and standard error. The input block preserves commands that the process did not echo when reading redirected input. Frames 11–12, 22–24, 28–33, 36–63 and 65–77 correspond to the consecutive lookup results.
-
 ```text
-Windows Wi-Fi session
-Cache command: Clear-DnsClientCache
-Started 2026-12-02T17:39:13.960286+07:00
-Finished 2026-12-02T17:39:15.123444+07:00
-Executable: nslookup.exe
-Standard input (exact lines sent):
-server 8.8.8.8
-set nosearch
-set type=A
-tuoitre.vn
-set vc
-tuoitre.vn
-set novc
-set type=ns
-.
-set type=A
-a.root-servers.net
-server 198.41.0.4
-tuoitre.vn
-set debug
-tuoitre.vn
-exit
+> server 8.8.8.8
+Default server: 8.8.8.8
+Address: 8.8.8.8#53
+> tuoitre.vn
+Server:		8.8.8.8
+Address:	8.8.8.8#53
 
-Combined standard output and standard error:
-Default Server:  UnKnown
-Address:  192.168.110.1
+Non-authoritative answer:
+Name:	tuoitre.vn
+Address: 14.225.199.147
+Name:	tuoitre.vn
+Address: 14.225.10.24
+Name:	tuoitre.vn
+Address: 123.30.151.125
+> set vc
+> tuoitre.vn
+Server:		8.8.8.8
+Address:	8.8.8.8#53
 
-> Default Server:  dns.google
-Address:  8.8.8.8
+Non-authoritative answer:
+Name:	tuoitre.vn
+Address: 14.225.10.24
+Name:	tuoitre.vn
+Address: 123.30.151.125
+Name:	tuoitre.vn
+Address: 14.225.199.147
+> set novc
+> set type=ns
+> .
+Server:		8.8.8.8
+Address:	8.8.8.8#53
 
-> > > Non-authoritative answer:
+Non-authoritative answer:
+.	nameserver = c.root-servers.net.
+.	nameserver = h.root-servers.net.
+.	nameserver = l.root-servers.net.
+.	nameserver = b.root-servers.net.
+.	nameserver = f.root-servers.net.
+.	nameserver = j.root-servers.net.
+.	nameserver = k.root-servers.net.
+.	nameserver = m.root-servers.net.
+.	nameserver = a.root-servers.net.
+.	nameserver = d.root-servers.net.
+.	nameserver = g.root-servers.net.
+.	nameserver = i.root-servers.net.
+.	nameserver = e.root-servers.net.
 
-Server:  dns.google
-Address:  8.8.8.8
+Authoritative answers can be found from:
+> set type=a
+> a.root-servers.net
+Server:		8.8.8.8
+Address:	8.8.8.8#53
 
-Name:    tuoitre.vn
-Addresses:  14.225.199.147
-	  14.225.10.24
-	  123.30.151.125
+Non-authoritative answer:
+Name:	a.root-servers.net
+Address: 198.41.0.4
+> server 198.41.0.4
+Default server: 198.41.0.4
+Address: 198.41.0.4#53
+> tuoitre.vn
+;; Truncated, retrying in TCP mode.
+Server:		198.41.0.4
+Address:	198.41.0.4#53
 
-> > Non-authoritative answer:
+Non-authoritative answer:
+*** Can't find tuoitre.vn: No answer
+> set debug
+> tuoitre.vn
+;; Truncated, retrying in TCP mode.
+Server:		198.41.0.4
+Address:	198.41.0.4#53
 
-Server:  dns.google
-Address:  8.8.8.8
-
-Name:    tuoitre.vn
-Addresses:  14.225.199.147
-	  123.30.151.125
-	  14.225.10.24
-
-> > > Non-authoritative answer:
-
-Server:  dns.google
-Address:  8.8.8.8
-
-(root)	nameserver = d.root-servers.net
-(root)	nameserver = i.root-servers.net
-(root)	nameserver = l.root-servers.net
-(root)	nameserver = h.root-servers.net
-(root)	nameserver = b.root-servers.net
-(root)	nameserver = a.root-servers.net
-(root)	nameserver = k.root-servers.net
-(root)	nameserver = c.root-servers.net
-(root)	nameserver = g.root-servers.net
-(root)	nameserver = j.root-servers.net
-(root)	nameserver = e.root-servers.net
-(root)	nameserver = m.root-servers.net
-(root)	nameserver = f.root-servers.net
-> > Non-authoritative answer:
-
-Server:  dns.google
-Address:  8.8.8.8
-
-Name:    a.root-servers.net
-Address:  198.41.0.4
-
-> Default Server:  a.root-servers.net
-Address:  198.41.0.4
-
-> Server:  a.root-servers.net
-Address:  198.41.0.4
-
-Name:    tuoitre.vn
-Served by:
-- c.dns-servers.vn
-	  203.119.38.105
-	  2001:dc8:c000:7::105
-	  vn
-- a.dns-servers.vn
-	  194.0.1.18
-	  2001:678:4::12
-	  vn
-- e.dns-servers.vn
-	  203.119.60.105
-	  2001:dc8:1000:2::105
-	  vn
-- g.dns-servers.vn
-	  204.61.216.115
-	  2001:500:14:6115:ad::1
-	  vn
-- b.dns-servers.vn
-	  203.119.73.105
-	  2001:dc8:1:2::105
-	  vn
-- d.dns-servers.vn
-	  203.119.44.105
-	  2001:dc8:8000:2::105
-	  vn
-- f.dns-servers.vn
-	  203.119.68.105
-	  2001:dc8:d000:2::105
-	  vn
-- h.dns-servers.vn
-	  202.47.142.105
-	  2001:dc8:6000::105
-	  vn
-
-
-> > Server:  a.root-servers.net
-Address:  198.41.0.4
-
-truncated answer
 ------------
-Got answer:
-    HEADER:
-	opcode = QUERY, id = 9, rcode = NOERROR
-	header flags:  response, want recursion
-	questions = 1,  answers = 0,  authority records = 8,  additional = 16
-
     QUESTIONS:
 	tuoitre.vn, type = A, class = IN
+    ANSWERS:
     AUTHORITY RECORDS:
     ->  vn
-	nameserver = c.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = c.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = a.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = a.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = e.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = e.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = g.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = g.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = b.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = b.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = d.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = d.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = f.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = f.dns-servers.vn.
+	ttl = 172800
     ->  vn
-	nameserver = h.dns-servers.vn
-	ttl = 172800 (2 days)
+	nameserver = h.dns-servers.vn.
+	ttl = 172800
     ADDITIONAL RECORDS:
     ->  c.dns-servers.vn
 	internet address = 203.119.38.105
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  c.dns-servers.vn
-	AAAA IPv6 address = 2001:dc8:c000:7::105
-	ttl = 172800 (2 days)
+	has AAAA address 2001:dc8:c000:7::105
+	ttl = 172800
     ->  a.dns-servers.vn
 	internet address = 194.0.1.18
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  a.dns-servers.vn
-	AAAA IPv6 address = 2001:678:4::12
-	ttl = 172800 (2 days)
+	has AAAA address 2001:678:4::12
+	ttl = 172800
     ->  e.dns-servers.vn
 	internet address = 203.119.60.105
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  e.dns-servers.vn
-	AAAA IPv6 address = 2001:dc8:1000:2::105
-	ttl = 172800 (2 days)
+	has AAAA address 2001:dc8:1000:2::105
+	ttl = 172800
     ->  g.dns-servers.vn
 	internet address = 204.61.216.115
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  g.dns-servers.vn
-	AAAA IPv6 address = 2001:500:14:6115:ad::1
-	ttl = 172800 (2 days)
+	has AAAA address 2001:500:14:6115:ad::1
+	ttl = 172800
     ->  b.dns-servers.vn
 	internet address = 203.119.73.105
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  b.dns-servers.vn
-	AAAA IPv6 address = 2001:dc8:1:2::105
-	ttl = 172800 (2 days)
+	has AAAA address 2001:dc8:1:2::105
+	ttl = 172800
     ->  d.dns-servers.vn
 	internet address = 203.119.44.105
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  d.dns-servers.vn
-	AAAA IPv6 address = 2001:dc8:8000:2::105
-	ttl = 172800 (2 days)
+	has AAAA address 2001:dc8:8000:2::105
+	ttl = 172800
     ->  f.dns-servers.vn
 	internet address = 203.119.68.105
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  f.dns-servers.vn
-	AAAA IPv6 address = 2001:dc8:d000:2::105
-	ttl = 172800 (2 days)
+	has AAAA address 2001:dc8:d000:2::105
+	ttl = 172800
     ->  h.dns-servers.vn
 	internet address = 202.47.142.105
-	ttl = 172800 (2 days)
+	ttl = 172800
     ->  h.dns-servers.vn
-	AAAA IPv6 address = 2001:dc8:6000::105
-	ttl = 172800 (2 days)
-
+	has AAAA address 2001:dc8:6000::105
+	ttl = 172800
 ------------
-Name:    tuoitre.vn
-Served by:
-- c.dns-servers.vn
-	  203.119.38.105
-	  2001:dc8:c000:7::105
-	  vn
-- a.dns-servers.vn
-	  194.0.1.18
-	  2001:678:4::12
-	  vn
-- e.dns-servers.vn
-	  203.119.60.105
-	  2001:dc8:1000:2::105
-	  vn
-- g.dns-servers.vn
-	  204.61.216.115
-	  2001:500:14:6115:ad::1
-	  vn
-- b.dns-servers.vn
-	  203.119.73.105
-	  2001:dc8:1:2::105
-	  vn
-- d.dns-servers.vn
-	  203.119.44.105
-	  2001:dc8:8000:2::105
-	  vn
-- f.dns-servers.vn
-	  203.119.68.105
-	  2001:dc8:d000:2::105
-	  vn
-- h.dns-servers.vn
-	  202.47.142.105
-	  2001:dc8:6000::105
-	  vn
-
-
->
+Non-authoritative answer:
+*** Can't find tuoitre.vn: No answer
+> exit
 ```

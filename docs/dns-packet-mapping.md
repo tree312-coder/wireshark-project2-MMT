@@ -1,85 +1,60 @@
-# DNS capture verification and frame correspondence
+# Part 1 DNS — capture verification and frame correspondence
 
-The PDF and all 13 figures in `screenshots/dns/final/` use the independent short session. The numbers below identify equivalent protocol events in separate recordings. The first recording retains its original numbering and both complete copies.
+**Integration source.** Use `docs/dns-report.md` or `docs/dns-report.pdf` together with `submission/Package/dns_udp_tcp.pcapng`. Every primary measurement and all 16 marked screenshots in the report come from the Ubuntu recording. Frame numbers identify events in this specific capture.
 
-| Capture | Local files | Packets | File bytes | Duration | SHA-256 |
-|---|---|---:|---:|---:|---|
-| Historical | `captures/dns_udp_tcp.pcapng` and `captures/dns-archive/package-original/dns_udp_tcp.pcapng` | 1,407,836 | 2,612,437,096 | 70,990.8950526 s | `1fffd651fbbb49b11ad72db5e7330f39cbead3dc794003b92aeca7c2bb5e902b` |
-| Short session | `captures/dns-final/dns_udp_tcp.pcapng` and `submission/Package/dns_udp_tcp.pcapng` | 294 | 141,048 | 9.9663409 s | `f30857c5b1276ff673ae27283fbac0a5646ad032eccd8ee0d8ed7ea84dd60482` |
+## Verified files
 
-The two historical copies matched before the packaging copy was moved into the archive. The two short copies match byte for byte. The short capture started without a capture filter on Wi-Fi. It includes ambient TLS, multicast and ARP frames. Figures show only relevant DNS exchanges and TCP streams. The unchanged source screenshots are retained locally in `screenshots/dns/originals/short/`.
-
-## Packet correspondence
-
-Numbers within a cell follow the same event order across columns. The historical primary and supplementary lookups both occurred in the long capture.
-
-| Event | Historical primary frames | Short-session frames |
+| Item | Local path | Verification |
 |---|---|---|
-| Recursive UDP question and answer | 728, 729 | 11, 12 |
-| Forced TCP handshake | 19182, 19183, 19184 | 13, 14, 15 |
-| Query length prefix and its ACK | 19185, 19186 | 16, 21 |
-| Additional duplicate ACK | 19187 | No counterpart |
-| Forced TCP DNS question, ACK, response | 19188, 19189, 19190 | 22, 23, 24 |
-| Forced TCP close | 19191, 19192, 19193 | 26, 29, 30 |
-| Root NS question and response | 547465, 547466 | 28, 31 |
-| Root-server A question and response | 848484, 848485 | 32, 33 |
-| First direct root question and truncated reply | 872981, 872982 | 36, 43 |
-| Fallback handshake | 872983, 872986, 872987 | 44, 51, 52 |
-| Prefix, ACK, question, ACK, full referral | 872988, 872989, 872990, 872993, 872994 | 53, 60, 61, 62, 63 |
-| Fallback close | 872995, 873001, 873002 | 64, 68, 69 |
-| Second direct UDP question and truncated reply | 872996, 873003 | 65, 66 |
-| Second fallback handshake | 873004, 873005, 873006 | 67, 70, 71 |
-| Second prefix, ACK, question, ACK, full referral | 873007, 873008, 873009, 873017, 873018 | 72, 73, 74, 76, 77 |
-| Second fallback close | 873019, 873021, 873022 | 78, 82, 84 |
+| Complete Ubuntu recording | `captures/dns-ubuntu/dns_udp_tcp.pcapng` | Ubuntu 26.04.1 LTS, WSL 2, WSL runtime 3.0.5.0, kernel 6.18.58.1-microsoft-standard-WSL2. Wireshark dumpcap 4.6.4, interface eth0. |
+| Packaging copy | `submission/Package/dns_udp_tcp.pcapng` | Byte-for-byte equal to the working file. Opened in Wireshark 4.6.10. 51 complete Ethernet frames, 8,148 file bytes, 0.878988482 s between first and last packet. |
+| Capture SHA-256 | Both paths above | `9fa77599ca11275e57338bfdf92c7e505eb7331143401ff8cb7ee5405b2df72d` |
+| Terminal | `captures/dns-ubuntu/nslookup.txt` | Complete interactive BIND nslookup 9.20.24 session from first prompt through exit. Hash `b68b966a502eddca419fd02eebacbd6b6b4ae43ff280d1a38ee3ad65a0de4caf`. Appendix reproduces the transcript with text line endings normalized for publication. |
+| Recorder log | `captures/dns-ubuntu/dumpcap.log` | 51 packets received, 51 captured, zero dropped. No capture filter. |
+| Screenshots | `screenshots/dns/final/` | 16 annotated crops. Original Wireshark window screenshots are kept locally in `screenshots/dns/originals/ubuntu/`. |
+| Report | `docs/dns-report.pdf` | 15 visually reviewed pages, 989,367 bytes. Rubric on page 12, full transcript on pages 13–15. |
+| Local ZIP size test | `captures/dns-ubuntu/part1-size-check.zip` | PDF and unmodified capture, Deflate level 6. CRC verified and archived capture compared byte for byte. |
 
-| Historical supplementary console result | Historical supplementary frames | Short-session frames |
+The capture began after a separate network/interface test and a successful Linux `resolvectl flush-caches`. Both UDP and TCP reached 8.8.8.8 from the guest. The official run followed the exact course command sequence in a single interactive process. The initial query type was left at the Linux client's default. After root discovery, the address returned by the A lookup supplied the direct server command.
+
+## Primary frame correspondence
+
+This table matches protocol events between two independent short recordings. The archived Windows analysis retains the older mapping back to the 1,407,836-frame historical recording. Different TCP segmentation, ACK timing and DNS IDs are real differences between the runs.
+
+| Protocol event | Previous short Windows recording | Official Ubuntu recording |
 |---|---|---|
-| Recursive UDP and forced TCP | 1405936/1405937 and 1405974/1405981 | 11/12 and 22/24 |
-| Root NS and root-server A | 1405983/1405988 and 1405991/1405998 | 28/31 and 32/33 |
-| First root UDP and TCP | 1406010/1406019 and 1406040/1406055 | 36/43 and 61/63 |
-| Logged debug UDP and TCP | 1406068/1406073 and 1406079/1406084 (ID 14) | 65/66 and 74/77 (ID 9) |
+| Google UDP A query / answer | 11 / 12 | 1 / 2, ID 0x4db4 |
+| Default UDP AAAA query / reply | Initial Windows type was explicitly A | 3 / 4, ID 0x6517, empty Answer and one Authority SOA |
+| Forced TCP A handshake | 13 / 14 / 15 | 5 / 6 / 7, stream 0 |
+| Query length prefix and body | Separate prefix in 16, ACK 21, body 22 | Prefix and query together in 8, ID 0x048b |
+| Query ACK and response | 23 / 24 | 9 / 10; additional client ACK in 11 |
+| Client-first TCP close | 26 / 29 / 30 | 13 / 15 / 16 |
+| Default TCP AAAA lookup | Initial Windows type was explicitly A | Stream 1: handshake 12 / 14 / 17, query 18, ACK 19, answer 20, ACK 21, close 22 / 24 / 25 |
+| Root NS query / answer | 28 / 31 | 23 / 26, ID 0x5b51 |
+| Chosen root-server A query / answer | 32 / 33 | 27 / 28, ID 0xe2c6 |
+| Direct UDP A / truncated referral | 36 / 43, ID 0x0008 | 29 / 30, ID 0xa709 |
+| Fallback handshake | 44 / 51 / 52 | 31 / 32 / 33, stream 2 |
+| Retry prefix and DNS query | 53 and 61 | 34, ID 0x3096 |
+| Complete referral | 63, ID 0x0008 | 35, ID 0x3096; ACKs 36 and 37 |
+| Client-first fallback close | 64 / 68 / 69 | 38 / 40 / 41 |
+| Debug UDP question and truncated reply | 65 / 66, ID 0x0009 | 39 / 42, ID 0x7214 |
+| Debug TCP handshake | 67 / 70 / 71 | 43 / 44 / 45, stream 3 |
+| Debug TCP question / full referral | 74 / 77, ID 0x0009 | 46 / 47, ID 0x0c5f |
+| Debug stream close | 78 / 82 / 84 | 49 / 50 / 51 |
 
-The historical primary PowerShell transcript contains startup metadata only. Its second lookup has no contemporaneous console transcript. The historical supplementary log is `captures/dns_console_supplement.txt`. Its search-suffix traffic has no equivalent in the short run. The earlier Wi-Fi change affected the historical primary run. The new PDF uses only `captures/dns-final/nslookup.txt`, from the same process and network as its packet evidence. In the new capture, root discovery at frame 28 overlaps the forced TCP teardown. The second root lookup at frame 65 likewise overlaps the first fallback teardown. Each stream was counted independently.
+The prior short Windows console printed the delegated servers under `Served by:`. Ubuntu printed `Truncated, retrying in TCP mode.` and `Can't find tuoitre.vn: No answer`. Its debug output displayed all records. The protocols agree on the outcome: the recursive service returned three A records, while the root provided a delegation for vn. with eight NS records and sixteen glue addresses after retry. Windows retained the query ID across transports; Ubuntu generated a fresh ID. Ubuntu sent each two-byte prefix together with the question body. The previous Windows client split them. The clients, capture interfaces, time of day, source addresses and query defaults differed; timing differences cannot be attributed to the operating system alone.
 
-## PDF and submission checks
+## Measurement and submission checks
 
-Table 10 in the PDF maps each of the 20 questions and the capture/console criterion to evidence across all 36 Part 1 points. The complete transcript begins on page 12. The 15 rendered pages contain 13 marked screenshots. Screenshot crops preserve the captured packet numbers and the embedded images retain the crop dimensions. PDF size is 942,307 bytes.
+- Decoded the packaged PCAPNG independently to verify its block lengths, all captured lengths, DNS payload lengths, query bytes, IDs, flags, counts, TTLs and compressed record sizes. The 51 frame numbers are consecutive. The 20 DNS messages are identified in the tables above.
+- Recomputed the six rows of Table 3 from raw Ethernet lengths, IPv4 and transport header lengths, and nanosecond timestamps. Step 2 uses frames 1–4, Step 3 uses streams 0 and 1. Counts for the isolated A lookup and for the full default command are reported separately.
+- Checked the fallback boundaries against the packet timestamps. Direct UDP-to-TCP total was 198.393517 ms. The 104.934854 ms difference versus forced TCP includes the different destination and response. The measured pre-TCP interval at the root was 61.871137 ms.
+- Checked all 16 figure references, PDF text, terminal appendix and rendered pages. Table 9 covers the capture/console criterion and all 20 questions in Experiments 1–5, totaling 36 available points.
+- Trial archive size was **973,920 bytes**. The compressed PDF member occupied 971,187 bytes and the DNS member occupied 2,399 bytes. This leaves **18,026,080 bytes to the 19,000,000-byte working target** before integrating SMTP, Traceroute and the traceroute capture. Final filenames and PDF integration can change the result.
+- The SMTP branch has its report on commit `1241e16`. The Traceroute branch has a report, questionnaire evidence and a 2,525,952-byte Part 3 PDF on `3112b3c`. The Git trees have no traceroute.pcapng and the local Package currently contains the Ubuntu DNS capture. The combined PDF and Nhu Kei’s matching original capture are still required to measure the actual final ZIP. The assignment requires the ZIP, top-level folder and combined PDF to carry the group’s student IDs, with the two captures under Package.
 
-A test ZIP with the Part 1 PDF and packaging capture used Deflate level 6 and passed CRC verification. The DNS member compressed to 118,249 bytes and the PDF member to 925,788 bytes. With the specification's example folder and PDF names, the two-member archive measured **1,044,467 bytes**. Headroom to 19,000,000 bytes is **17,955,533 bytes** before adding the traceroute member and replacing the DNS PDF with the integrated report. The long DNS capture alone measured 2,512,884,000 compressed bytes.
+For the final group package, Nhu Kei’s evidence manifest identifies the expected traceroute capture by SHA-256 `c40ce3f422bf43ac66676c99356967772ce5e55eec01cde827fff5dd422be4e1`. This identifies the source behind the Part 3 frame numbers.
 
-The local Package currently contains the short DNS capture. The group ZIP still needs the completed three-part PDF and `Package/traceroute.pcapng` inside the folder named with the three student IDs. The supplied SMTP capture is excluded by the assignment. Measure the actual three-member ZIP after integration.
+## Windows backups held locally
 
-## Platform requirement
-
-Section 1.2 specifies nslookup on Linux/macOS or WSL. The current host has no WSL installation. The Windows recording demonstrates both automatic retries and its console matches the trace, but strict platform compliance remains open. If the course requires a new run on the specified client, use a fresh, empty directory. Keep the two verified recordings while capturing the replacement.
-
-On an Ubuntu host with a working Wireshark installation, capture permission and BIND nslookup, use two terminals. In terminal 1:
-
-```bash
-mkdir -p ~/dns-rerun && cd ~/dns-rerun
-sudo resolvectl flush-caches
-dumpcap -D
-read -rp 'Active capture interface number: ' iface
-test ! -e dns_udp_tcp.pcapng && dumpcap -i "$iface" -w dns_udp_tcp.pcapng
-```
-
-In terminal 2, after dumpcap starts, run `cd ~/dns-rerun && script -q -c nslookup nslookup.txt`. Enter each line below interactively. Use the IPv4 address printed by the A lookup for the direct server command. The address below was returned in the Windows recording.
-
-```text
-server 8.8.8.8
-tuoitre.vn
-set vc
-tuoitre.vn
-set novc
-set type=ns
-.
-set type=a
-a.root-servers.net
-server 198.41.0.4
-tuoitre.vn
-set debug
-tuoitre.vn
-exit
-```
-
-After the transcript closes, stop dumpcap with Ctrl+C and run `capinfos dns_udp_tcp.pcapng`. A third run requires fresh screenshots, timings and frame references before substitution in the report.
+The short Windows capture, console, previous reports and previous marked screenshots are archived under `captures/dns-archive/windows-short-bae7426/`. Its 141,048-byte capture has SHA-256 `f30857c5b1276ff673ae27283fbac0a5646ad032eccd8ee0d8ed7ea84dd60482`. The older full recording remains at `captures/dns_udp_tcp.pcapng` with its duplicate under `captures/dns-archive/package-original/` (2,612,437,096 bytes; SHA-256 `1fffd651fbbb49b11ad72db5e7330f39cbead3dc794003b92aeca7c2bb5e902b`). The backup directories and raw Ubuntu capture/log files are excluded from Git.

@@ -11,5 +11,9 @@
 /captures/dns*.log
 
 /captures/dns-final/
+/captures/dns-ubuntu/
 /captures/dns-archive/
 /.dns-review-work/
+*.pcap
+*.pcapng
+*.zip
