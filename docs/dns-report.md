@@ -196,15 +196,18 @@ Address: 198.41.0.4
 
 ## Experiment 5 — Referral size and DNS privacy
 
-**Q1. Interpreting “No answer”.** The root replied successfully but returned zero answers for the requested IPv4 address. Its delegation directs the resolver toward the .vn zone. The complete reply has 0 Answer, 8 Authority and 16 Additional records. In the separately logged debug lookup, UDP frames 39/42 used ID 0x7214. TCP handshake frames 43–45 preceded the retry in 46 and full reply in 47 (ID 0x0c5f). Frames 49–51 closed that connection. Frame 39 overlaps the preceding stream’s close and is excluded from its totals.
+**Q1. Interpreting “No answer”.** After UDP 39/42 (ID 0x7214) and handshake 43–45, frame 46 retried over TCP. Frame 47 (ID 0x0c5f, RCODE 0 / NOERROR) returned a .vn referral with 8 NS records and 16 glue addresses. Its empty Answer section supplied no A record for tuoitre.vn, so nslookup printed “No answer”. Frames 49–51 closed the connection. Frame 39 is excluded from the preceding stream’s totals.
 
-**Console excerpt · debug request 46 and response 47**
+**Console excerpt · frames 46–47 (record listings omitted at the ellipsis)**
 
 ```text
     QUESTIONS:
 	tuoitre.vn, type = A, class = IN
     ANSWERS:
     AUTHORITY RECORDS:
+    [...]
+Non-authoritative answer:
+*** Can't find tuoitre.vn: No answer
 ```
 
 <!-- pagebreak -->
@@ -230,7 +233,7 @@ Address: 198.41.0.4
 
 <!-- pagebreak -->
 
-![Figure 5c. Each delegated server has an A/AAAA pair. The final h.dns-servers.vn AAAA is the record absent from the truncated UDP reply.](../screenshots/dns/final/root-glue.png)
+![Figure 5c. Frame 30 (left) ends with the A record for h.dns-servers.vn. Frame 35 (right) has the same first 15 glue records, then the AAAA record for that server, 2001:dc8:6000::105. The bottom detail shows both addresses.](../screenshots/dns/final/root-glue.png)
 
 **Q3. Why the referral exceeded 512 bytes.** The root-directed UDP query contained zero Additional records and no EDNS OPT. The classic 512-byte DNS limit therefore applied. EDNS(0) permits a client to advertise a larger UDP payload size in OPT. Table 8 includes the name compression observed in these messages.
 
