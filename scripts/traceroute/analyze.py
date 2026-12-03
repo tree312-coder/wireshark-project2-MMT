@@ -1,43 +1,100 @@
-"""Export one row per observed outgoing traceroute probe from the original PCAPNG."""
+"""Export traceroute probes and their quoted replies from a complete IPv4 capture."""
+
+import argparse
 import csv
 import io
 import subprocess
 from decimal import Decimal
 from pathlib import Path
-ROOT = Path(__file__).resolve().parents[2]
-capture = ROOT / "captures/traceroute.pcapng"
-fields = "frame.number frame.time_relative ip.src ip.dst ip.ttl ip.proto ip.id udp.srcport udp.dstport udp.length udp.payload icmp.type icmp.code icmp.ident icmp.seq _ws.col.Protocol".split()
-cmd = [r"C:\Program Files\Wireshark\tshark.exe","-n","-r",str(capture),"-Y","ip.addr == 8.8.8.8 && (udp || icmp)","-T","fields"]
-for field in fields:
-    cmd.extend(["-e",field])
-records = list(csv.DictReader(io.StringIO(subprocess.check_output(cmd,encoding="utf-8")),fieldnames=fields,delimiter="\t"))
-probes = {}
-out = []
-for row in records:
-    num = int(row["frame.number"])
-    typ = row["icmp.type"]
-    src = row["udp.srcport"]
-    dst = row["udp.dstport"]
-    ident = row["icmp.ident"]
-    seq = row["icmp.seq"]
-    ipid = row["ip.id"].split(",")[-1]
-    key = (src,dst,ipid) if src else (ident,seq)
-    if (not typ and row["udp.payload"] == bytes(range(64,96)).hex() and row["ip.dst"]=="8.8.8.8") or (typ=="8" and ident=="1000" and row["ip.dst"]=="8.8.8.8"):
-        run = "ICMP" if typ else "UDP A" if num<47521 else "UDP B"
-        probe = dict(run=run,frame=num,seconds=row["frame.time_relative"],ttl=row["ip.ttl"],ip_id=ipid,protocol=row["ip.proto"],source=row["ip.src"],destination=row["ip.dst"],sport=src,dport=dst,udp_length=row["udp.length"],payload=row["udp.payload"],type=typ,code=row["icmp.code"],echo_id=ident,seq=seq,reply="",router="",reply_seconds="",reply_type="",reply_code="",outer_ttl="",quoted_ttl="",quoted_ip_id="",rtt_ms="")
-        probes[key]=probe
-        out.append(probe)
-    elif typ in {"11","3","11,8","3,8","0"} and key in probes:
-        p = probes[key]
-        t = row["frame.time_relative"]
-        p.update(reply=num,router=row["ip.src"].split(",")[0],reply_seconds=t,reply_type=typ.split(",")[0],reply_code=row["icmp.code"].split(",")[0],outer_ttl=row["ip.ttl"].split(",")[0],quoted_ttl=row["ip.ttl"].split(",")[-1] if "," in row["ip.ttl"] else "",quoted_ip_id=ipid if "," in row["ip.id"] else "",rtt_ms=(Decimal(t)-Decimal(p["seconds"]))*1000)
-target=ROOT/"docs/traceroute-data"
-target.mkdir(exist_ok=True)
-with (target/"probe-matches.csv").open("w",newline="",encoding="utf-8") as stream:
-    writer=csv.DictWriter(stream,fieldnames=out[0])
-    writer.writeheader()
-    writer.writerows(out)
-for run in ("UDP A","UDP B","ICMP"):
-    group=[p for p in out if p["run"]==run]
-    print(run,len(group),"observed;",sum(bool(p["reply"]) for p in group),"matched")
 
+
+def analyze(capture, tshark, destination="8.8.8.8"):
+    fields = (
+        "frame.number frame.time_relative ip.src ip.dst ip.ttl ip.id udp.srcport udp.dstport "
+        "udp.length udp.payload icmp.type icmp.code icmp.ident icmp.seq _ws.col.Protocol"
+    ).split()
+    cmd = [tshark, "-n", "-r", str(capture), "-Y", f"ip.addr == {destination}"]
+    cmd += ["-T", "fields"] + [arg for f in fields for arg in ("-e", f)]
+    rows = csv.DictReader(
+        io.StringIO(subprocess.check_output(cmd, encoding="utf-8")),
+        fields,
+        delimiter="\t",
+    )
+    probes = {}
+    for row in rows:
+
+        def outer(f):
+            return row[f].split(",")[0]
+
+        def inner(f):
+            return row[f].split(",")[-1]
+
+        typ, sport = outer("icmp.type"), row["udp.srcport"]
+        if sport:
+            key = ("UDP", sport, row["udp.dstport"], inner("ip.id"))
+        else:
+            key = ("ICMP", inner("icmp.ident"), inner("icmp.seq"))
+        outgoing = outer("ip.dst") == destination and (
+            typ == "8"
+            or (
+                not typ
+                and row["udp.length"] == "40"
+                and row["udp.payload"] == bytes(range(64, 96)).hex()
+            )
+        )
+        if outgoing:
+            probes[key] = dict(
+                run=key[0],
+                frame=row["frame.number"],
+                seconds=row["frame.time_relative"],
+                ttl=outer("ip.ttl"),
+                source=outer("ip.src"),
+                destination=destination,
+                ip_id=outer("ip.id"),
+                sport=sport,
+                dport=row["udp.dstport"],
+                payload_bytes=32 if sport else "",
+                echo_id=inner("icmp.ident"),
+                seq=inner("icmp.seq"),
+                decoded=row["_ws.col.Protocol"],
+                reply="",
+                reply_seconds="",
+                router="",
+                reply_type="",
+                reply_code="",
+                quoted_ttl="",
+                rtt_ms="",
+            )
+        elif typ in {"0", "3", "11"} and key in probes:
+            p = probes[key]
+            if outer("ip.dst") != p["source"] or (
+                typ in {"3", "11"} and inner("ip.dst") != destination
+            ):
+                continue
+            if p["reply"]:
+                raise ValueError(f"Multiple replies to {key}; inspect capture")
+            p.update(
+                reply=row["frame.number"],
+                reply_seconds=row["frame.time_relative"],
+                router=outer("ip.src"),
+                reply_type=typ,
+                reply_code=outer("icmp.code"),
+                quoted_ttl=inner("ip.ttl") if typ != "0" else "",
+                rtt_ms=str(
+                    (Decimal(row["frame.time_relative"]) - Decimal(p["seconds"])) * 1000
+                ),
+            )
+    return list(probes.values())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("capture", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--tshark", default="tshark")
+    args = parser.parse_args()
+    probes = analyze(args.capture, args.tshark)
+    with args.output.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=probes[0])
+        w.writeheader()
+        w.writerows(probes)
