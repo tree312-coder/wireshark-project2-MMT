@@ -55,7 +55,7 @@ The prior short Windows console printed the delegated servers under `Served by:`
 - Trial archive size was **911,379 bytes**. The compressed PDF member occupied 908,646 bytes and the DNS member occupied 2,399 bytes. This leaves **18,088,621 bytes to the 19,000,000-byte working target** before integrating SMTP, Traceroute and the traceroute capture. Final filenames and PDF integration can change the result.
 - The SMTP branch has its report on commit `1241e16`. The Traceroute branch has a report, questionnaire evidence and a 2,525,952-byte Part 3 PDF on `3112b3c`. The group-level package test and the original Traceroute capture audit are recorded in the acceptance matrix on integration/final-submission (PR #8). The trial size above covers Part 1 only. The assignment requires the ZIP, top-level folder and combined PDF to carry the group’s student IDs, with the two captures under Package.
 
-For the final group package, Nhu Kei’s evidence manifest identifies the expected traceroute capture by SHA-256 `c40ce3f422bf43ac66676c99356967772ce5e55eec01cde827fff5dd422be4e1`. This identifies the source behind the Part 3 frame numbers.
+For the final group package, use the current Ubuntu eth0 capture identified in the [Part 3 handoff manifest](traceroute-evidence-manifest.md). The earlier Part 3 size and integration checks above describe the previous recording.
 
 ## Windows backups held locally
 

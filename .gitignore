@@ -17,3 +17,9 @@
 *.pcap
 *.pcapng
 *.zip
+.venv/
+__pycache__/
+*.pcap.gz
+*.pcapng.gz
+/captures/wsl-part3-*/
+/captures/part3-handoff/
