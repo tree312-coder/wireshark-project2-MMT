@@ -1,4 +1,6 @@
 """Build the group review PDF from the exact reviewed Git objects, without uploading captures."""
+import argparse
+import json
 import html
 import io
 import re
@@ -17,9 +19,9 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 ROOT = Path(__file__).resolve().parents[2]
-DNS = "f57ca04ed91f69d022236fe187780e4c49391467"
+DNS = "1553ea2a10f32bc4556ca0679c53243c4c584571"
 SMTP = "1241e165990856b2e5931684a0f10061951bb171"
-TRACE = "3112b3cdcff3ba44d5c1ab84c0395a0c954132d6"
+TRACE = "515a13ea5298b47e0adb10bb767002fbd38ad542"
 W, H = A4
 LEFT, WIDTH = 44, W - 88
 INK, TEAL = "#173644", "#205d6c"
@@ -144,7 +146,7 @@ def render_smtp():
     c.save()
     return PdfReader(stream), starts
 
-def review():
+def review(roster, output):
     dns=PdfReader(io.BytesIO(blob(DNS,"docs/dns-report.pdf")))
     trace=PdfReader(io.BytesIO(blob(TRACE,"output/pdf/Part-3-Traceroute.pdf")))
     smtp,starts=render_smtp()
@@ -152,7 +154,7 @@ def review():
     d,s,t=3,15,15+len(smtp.pages)
     discussion=t+len(trace.pages)
     appendix=discussion+1
-    pages=[d,d+2,d+4,d+5,d+8]+[s+starts[k]-1 for k in range(6,10)]+[t,t+5,t+11,t+13]
+    pages=[d,d+2,d+4,d+5,d+8]+[s+starts[k]-1 for k in range(6,10)]+[t,t+2,t+4,t+5]
     titles=["DNS over UDP","Forced DNS over TCP","UDP and TCP overhead","Truncation and TCP fallback","Referral and DNS privacy",
             "TCP connection and SMTP greeting","Sequence and acknowledgment numbers","SMTP dialogue and message data","Retransmission and teardown",
             "UDP traceroute probes","Time Exceeded replies","ICMP Echo probes","UDP and ICMP comparison"]
@@ -161,19 +163,17 @@ def review():
     y=heading(c,"VIET NAM NATIONAL UNIVERSITY HO CHI MINH CITY    /    UNIVERSITY OF SCIENCE","Wireshark Project 2")
     y=draw(c,y,"Computer Networking · Semester 1, 2026–2027 · Group 3",14)
     y=draw(c,y-22,"DNS transport, SMTP delivery and traceroute",20,True)
-    y=draw(c,y,"Integration review copy",12,True,TEAL)
-    y=table(c,y-12,[["Group member","Student ID","Responsibility"],["Thiên Trí (Treé)","[confirm ID]","DNS and final integration"],["Mari","[confirm ID]","SMTP"],["Đoàn Khánh Như (Nhu Kei)","[confirm ID]","Traceroute"]],[.36,.25,.39])
+    y=table(c,y-12,[["Group member","Student ID","Responsibility"],*roster],[.36,.25,.39])
     y=draw(c,y-8,"Introduction",15,True)
     y=draw(c,y,"The experiments follow three conversations at different layers: a resolver retrieves an address, a mail client delivers one message, and a host probes a route by increasing the IP time to live. Each part identifies the capture and the frame numbers used to relate application output to packet fields.")
     y=draw(c,y-4,"Experimental environment",15,True)
-    y=draw(c,y,"DNS was recorded without a capture filter on Ubuntu 26.04.1 LTS under WSL 2, using BIND nslookup 9.20.24 on eth0. The SMTP analysis uses the instructor’s teaching trace. For traceroute, Ubuntu sent the probes while Windows Wireshark recorded the physical Wi-Fi interface beyond the virtual gateway.")
-    draw(c,y,"Integration review. All three captures were examined. The original traceroute file reproduces the observed probes and replies, but its compressed size exceeds the Moodle limit. Hop 1 is visible in the WSL console only. A replacement capture would require new Part 3 figures, frame references and calculations.",10,False,TEAL)
+    y=draw(c,y,"DNS was recorded without a capture filter on Ubuntu 26.04.1 LTS under WSL 2, using BIND nslookup 9.20.24 on eth0. The SMTP analysis uses the instructor’s teaching trace. For traceroute, dumpcap 4.6.4 recorded both commands on the Ubuntu guest’s eth0 interface for 20.334268008 seconds. The capture includes 232 frames and records zero interface drops.")
     c.showPage()
     y=heading(c,"GROUP 3    /    PROJECT 2","Contents")
     for n,(label,pg) in enumerate(zip(titles,pages),1):
         if n in [1,6,10]: y=draw(c,y-4,{1:"Part 1 — DNS",6:"Part 2 — SMTP",10:"Part 3 — Traceroute"}[n],13,True)
         c.setFont("UI",10.5);c.setFillColor(colors.HexColor(INK));c.drawString(LEFT,y-11,f"Experiment {n}   {label}");c.drawRightString(W-LEFT,y-11,str(pg));y-=22
-    for label,pg in [("Traceroute console records",t+15),("Overall discussion and references",discussion),("Appendix — Complete DNS console session",appendix)]:
+    for label,pg in [("Traceroute console records",t+6),("Overall discussion and references",discussion),("Appendix — Complete DNS console session",appendix)]:
         c.setFont("Bold",10.5);c.drawString(LEFT,y-13,label);c.drawRightString(W-LEFT,y-13,str(pg));y-=25
     draw(c,y-8,"Frame numbers restart in each capture. Figure and table references are local to the named part; page numbers run across the complete report.",9)
     c.showPage()
@@ -181,7 +181,7 @@ def review():
     for title,body in [
         ("DNS transport","The recursive A exchange completed in 60.624316 ms over UDP. Forced TCP took 93.458663 ms from the first SYN to the A answer. The root referral followed a different sequence: a truncated UDP reply preceded a new TCP exchange. The complete root DNS message contained eight authority records and sixteen glue records. These times describe one session to two different servers."),
         ("SMTP delivery","The server greeted the client in frame 4. In frames 14 and 15 the same recipient command occupied the same sequence range. Their distinct timestamps and the echoes in frames 16 and 17 explain how two arrivals produced one advance in the acknowledgment number. The server subsequently queued the message and initiated TCP closure."),
-        ("Traceroute visibility","The contributor’s UDP and ICMP runs illustrate how observation point and probe protocol affect the visible path. The Wi-Fi capture point lies beyond the first WSL hop. The console records the virtual gateway’s address and RTTs; its ICMP type and code at that hop remain unmeasured. The reported destination Echo Replies establish ICMP reachability. A DNS exchange is needed to test the DNS service itself.")]:
+        ("Traceroute and service reachability","The first WSL gateway returned ICMP Time Exceeded in frame 17, quoting the UDP probe sent in frame 1. The UDP trace reached its 30-hop limit without a confirmed destination response. In the Echo trace, the first reply from 8.8.8.8 acknowledged sequence 40 at TTL 14. This demonstrates ICMP reachability. DNS service availability requires a DNS query and its reply.")]:
         y=draw(c,y,title,13,True);y=draw(c,y,body)
     y=draw(c,y-5,"References",15,True)
     for ref in ["Course specification: Project2_Wireshark_HK1_2627, HK1 2026–2027.","DNS: RFC 1035, RFC 7766, RFC 6891, RFC 7858 and RFC 8484.","SMTP: RFC 5321, RFC 3207, RFC 6409 and RFC 8314.","Traceroute: Ubuntu traceroute 2.1.6 manual, default UDP method and ICMP Echo method."]:
@@ -203,12 +203,22 @@ def review():
         writer.add_outline_item(f"Experiment {n} — "+titles[n-1],pg-1,parent=parent)
     writer.add_outline_item("Discussion and references",discussion-1)
     writer.add_outline_item("DNS console session",appendix-1)
-    writer.add_metadata({"/Title":"Wireshark Project 2 — Group 3 (integration review)","/Author":"Group 3, HCMUS"})
-    output=ROOT/"submission/Group3-integration-draft.pdf"
-    output.parent.mkdir(exist_ok=True)
+    writer.add_metadata({"/Title":"Wireshark Project 2 — Group 3","/Author":"Group 3, HCMUS"})
+    output.parent.mkdir(parents=True,exist_ok=True)
     writer.compress_identical_objects()
     writer.write(output)
     print(output,output.stat().st_size,len(sequence),"pages; experiments",pages,"discussion",discussion,"appendix",appendix)
 
 if __name__=="__main__":
-    review()
+    parser=argparse.ArgumentParser(description="Build the group report using the verified contributor revisions.")
+    parser.add_argument("--roster", type=Path, help="Private UTF-8 JSON array of [name, student ID, responsibility] rows in submission order.")
+    parser.add_argument("--output", type=Path, default=ROOT/"submission/Group3-integration-draft.pdf")
+    args=parser.parse_args()
+    roster=json.loads(args.roster.read_text(encoding="utf8")) if args.roster else [
+        ["Thiên Trí (Treé)","[confirm ID]","DNS and final integration"],
+        ["Đoàn Khánh Như","[confirm ID]","Traceroute"],
+        ["Mari","[confirm ID]","SMTP"]]
+    if args.roster and (len(roster)!=3 or any(len(row)!=3 or not re.fullmatch(r"[0-9]{8}",row[1]) for row in roster)
+                        or len({row[1] for row in roster})!=3):
+        parser.error("Expected three members with distinct eight-digit student IDs.")
+    review(roster, args.output)
