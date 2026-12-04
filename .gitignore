@@ -21,5 +21,7 @@
 __pycache__/
 *.pcap.gz
 *.pcapng.gz
+/submission/*-draft.pdf
+/submission/[0-9]*_[0-9]*_[0-9]*/
 /captures/wsl-part3-*/
 /captures/part3-handoff/
